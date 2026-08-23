@@ -609,35 +609,14 @@ function escapeAttribute(value) {
 }
 
 function buildMediaGalleryMarkup(items) {
-  const isCollapsed = items.length > 4;
-  const visibleItems = items.slice(0, 4);
-
-  const galleryHtml = `
-    <div class="media-gallery ${isCollapsed ? 'is-collapsed' : ''}" data-gallery-limit="4">
-      ${items.map(item => {
-        const src = escapeAttribute(item.src);
-        const label = escapeAttribute(item.title || 'Media');
-
-        if (item.type === 'video') {
-          return `
-            <a href='${src}' class='media-item' data-media-type='video'>
-              <video controls preload='metadata' src='${src}'></video>
-              <span class='media-badge'>Video</span>
-            </a>
-          `.replace(/\n\s+/g, ' ');
-        }
-
-        return `
-          <a href='${src}' class='media-item' data-media-type='image'>
-            <img src='${src}' alt='${label}' />
-          </a>
-        `.replace(/\n\s+/g, ' ');
-      }).join('')}
-    </div>
-    ${isCollapsed ? `<button class="media-gallery-toggle" type="button">${getText('seeMore')}</button>` : ''}
-  `;
-
-  return galleryHtml.trim();
+  return items.map((item, index) => {
+    const title = (item.title || '').trim() || `Image ${index + 1}`;
+    const safeUrl = item.src;
+    if (item.type === 'video') {
+      return `![${title}](${safeUrl})`;
+    }
+    return `![${title}](${safeUrl})`;
+  }).join('\n');
 }
 
 function initMediaGallery(pageBody) {
@@ -683,16 +662,18 @@ function initMediaGallery(pageBody) {
 async function handleMediaUpload(files, textarea) {
   if (!files || !files.length) return;
   const mediaItems = [];
+  const existingCount = extractMediaEntries(textarea.value).length;
 
-  for (const file of files) {
+  for (const [index, file] of Array.from(files).entries()) {
     if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) continue;
 
     const src = URL.createObjectURL(file);
+    const defaultName = `Image ${existingCount + index + 1}`;
 
     mediaItems.push({
       type: file.type.startsWith('video/') ? 'video' : 'image',
       src,
-      title: file.name,
+      title: defaultName,
       mimeType: file.type
     });
   }
@@ -703,10 +684,11 @@ async function handleMediaUpload(files, textarea) {
   const start = textarea.selectionStart;
   const end = textarea.selectionEnd;
   const current = textarea.value;
-  const nextValue = `${current.slice(0, start)}\n${snippet}\n${current.slice(end)}`;
+  const separator = current.trim() ? '\n\n' : '';
+  const nextValue = `${current.slice(0, start)}${separator}${snippet}${separator}${current.slice(end)}`;
   textarea.value = nextValue;
   textarea.focus();
-  textarea.setSelectionRange(start + snippet.length + 2, start + snippet.length + 2);
+  textarea.setSelectionRange(start + snippet.length + (current.trim() ? 4 : 0), start + snippet.length + (current.trim() ? 4 : 0));
 }
 
 function renderEditor(node) {
@@ -770,16 +752,33 @@ function renderEditor(node) {
 
   function extractMediaEntries(content) {
     const matches = [];
-    const pattern = /!\[([^\]]*)\]\(([^)]+)\)/g;
-    let match;
-    while ((match = pattern.exec(content)) !== null) {
+
+    const markdownPattern = /!\[([^\]]*)\]\(([^)]+)\)/g;
+    let markdownMatch;
+    while ((markdownMatch = markdownPattern.exec(content)) !== null) {
       matches.push({
-        alt: match[1] || '',
-        src: match[2],
-        markdown: match[0],
-        index: match.index
+        alt: markdownMatch[1] || '',
+        src: markdownMatch[2],
+        raw: markdownMatch[0],
+        index: markdownMatch.index,
+        type: 'markdown'
       });
     }
+
+    const galleryPattern = /<a\s+[^>]*href=['"]([^'"]+)['"][^>]*class=['"][^'"]*media-item[^'"]*['"][^>]*data-media-type=['"]([^'"]+)['"][^>]*>\s*<img\s+[^>]*src=['"]([^'"]+)['"][^>]*alt=['"]([^'"]*)['"][^>]*\s*\/?>\s*<\/a>/gi;
+    let galleryMatch;
+    while ((galleryMatch = galleryPattern.exec(content)) !== null) {
+      const href = galleryMatch[1] || galleryMatch[3];
+      const alt = galleryMatch[4] || `Image ${matches.length + 1}`;
+      matches.push({
+        alt,
+        src: href,
+        raw: galleryMatch[0],
+        index: galleryMatch.index,
+        type: 'gallery'
+      });
+    }
+
     return matches;
   }
 
@@ -880,17 +879,27 @@ function renderEditor(node) {
         if (!target) return;
 
         if (button.dataset.action === 'delete') {
-          const next = textarea.value.slice(0, target.index) + textarea.value.slice(target.index + target.markdown.length);
+          const next = textarea.value.slice(0, target.index) + textarea.value.slice(target.index + target.raw.length);
           textarea.value = next;
           renderMediaTable();
           return;
         }
 
         if (button.dataset.action === 'rename') {
-          const nextAlt = window.prompt(getText('renameCaption'), target.alt || '');
+          const nextAlt = window.prompt(getText('renameCaption'), target.alt || 'Image');
           if (nextAlt === null) return;
-          const nextMarkdown = `![${nextAlt.trim() || 'Image'}](${target.src})`;
-          const next = textarea.value.slice(0, target.index) + nextMarkdown + textarea.value.slice(target.index + target.markdown.length);
+          const normalizedAlt = nextAlt.trim() || 'Image';
+
+          if (target.type === 'gallery') {
+            const replacement = `<a href='${escapeAttribute(target.src)}' class='media-item' data-media-type='image'><img src='${escapeAttribute(target.src)}' alt='${escapeAttribute(normalizedAlt)}' /></a>`;
+            const next = textarea.value.slice(0, target.index) + replacement + textarea.value.slice(target.index + target.raw.length);
+            textarea.value = next;
+            renderMediaTable();
+            return;
+          }
+
+          const nextMarkdown = `![${normalizedAlt}](${target.src})`;
+          const next = textarea.value.slice(0, target.index) + nextMarkdown + textarea.value.slice(target.index + target.raw.length);
           textarea.value = next;
           renderMediaTable();
           return;
@@ -903,8 +912,10 @@ function renderEditor(node) {
           const file = fileInput.files && fileInput.files[0];
           if (!file) return;
           const src = URL.createObjectURL(file);
-          const replacement = `![${target.alt || file.name}](${src})`;
-          const next = textarea.value.slice(0, target.index) + replacement + textarea.value.slice(target.index + target.markdown.length);
+          const replacement = target.type === 'gallery'
+            ? `<a href='${escapeAttribute(src)}' class='media-item' data-media-type='image'><img src='${escapeAttribute(src)}' alt='${escapeAttribute(target.alt || 'Image')}' /></a>`
+            : `![${target.alt || 'Image'}](${src})`;
+          const next = textarea.value.slice(0, target.index) + replacement + textarea.value.slice(target.index + target.raw.length);
           textarea.value = next;
           renderMediaTable();
         };
