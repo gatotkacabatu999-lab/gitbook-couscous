@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { normalizeDocumentState, normalizeBookTitle } from '../src/data-store.js';
-import { isSpaRoute } from '../server.js';
+import { getImgbbConfig, isSpaRoute } from '../server.js';
 
 test('normalizeDocumentState returns valid page tree and active id', () => {
   const normalized = normalizeDocumentState({ pages: null, activeId: null });
@@ -27,6 +27,20 @@ test('normalizeBookTitle trims and falls back to the default title', () => {
   assert.equal(normalizeBookTitle('  Masakanku  '), 'Masakanku');
   assert.equal(normalizeBookTitle('   '), 'RecipeBook');
   assert.equal(normalizeBookTitle(null), 'RecipeBook');
+});
+
+test('getImgbbConfig exposes the configured upload endpoint and key state', () => {
+  const previous = process.env.IMGBB_API_KEY;
+  process.env.IMGBB_API_KEY = 'demo-key';
+
+  const config = getImgbbConfig();
+
+  assert.equal(config.enabled, true);
+  assert.equal(config.apiKey, 'demo-key');
+  assert.equal(config.endpoint, 'https://api.imgbb.com/1/upload');
+
+  if (previous === undefined) delete process.env.IMGBB_API_KEY;
+  else process.env.IMGBB_API_KEY = previous;
 });
 
 test('isSpaRoute excludes api routes from the frontend fallback', () => {

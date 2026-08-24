@@ -69,6 +69,7 @@ const translations = {
     caption: 'Kapsyen',
     actions: 'Tindakan',
     addImage: 'Tambah gambar',
+    imageUrlPrompt: 'Masukkan URL gambar. Biarkan kosong untuk pilih fail.',
     renameCaption: 'Namakan semula kapsyen',
     replaceImage: 'Ganti gambar',
     deleteImage: 'Padam gambar',
@@ -134,6 +135,7 @@ const translations = {
     caption: 'Caption',
     actions: 'Actions',
     addImage: 'Add image',
+    imageUrlPrompt: 'Enter an image URL. Leave blank to choose a file.',
     renameCaption: 'Rename caption',
     replaceImage: 'Replace image',
     deleteImage: 'Delete image',
@@ -608,6 +610,38 @@ function escapeAttribute(value) {
     .replace(/>/g, '&gt;');
 }
 
+function extractMediaEntries(content) {
+  const matches = [];
+
+  const markdownPattern = /!\[([^\]]*)\]\(([^)]+)\)/g;
+  let markdownMatch;
+  while ((markdownMatch = markdownPattern.exec(content)) !== null) {
+    matches.push({
+      alt: markdownMatch[1] || '',
+      src: markdownMatch[2],
+      raw: markdownMatch[0],
+      index: markdownMatch.index,
+      type: 'markdown'
+    });
+  }
+
+  const galleryPattern = /<a\s+[^>]*href=['"]([^'"]+)['"][^>]*class=['"][^'"]*media-item[^'"]*['"][^>]*data-media-type=['"]([^'"]+)['"][^>]*>\s*<img\s+[^>]*src=['"]([^'"]+)['"][^>]*alt=['"]([^'"]*)['"][^>]*\s*\/?>\s*<\/a>/gi;
+  let galleryMatch;
+  while ((galleryMatch = galleryPattern.exec(content)) !== null) {
+    const href = galleryMatch[1] || galleryMatch[3];
+    const alt = galleryMatch[4] || `Image ${matches.length + 1}`;
+    matches.push({
+      alt,
+      src: href,
+      raw: galleryMatch[0],
+      index: galleryMatch.index,
+      type: 'gallery'
+    });
+  }
+
+  return matches;
+}
+
 function buildMediaGalleryMarkup(items) {
   return items.map((item, index) => {
     const title = (item.title || '').trim() || `Image ${index + 1}`;
@@ -691,6 +725,99 @@ async function handleMediaUpload(files, textarea) {
   textarea.setSelectionRange(start + snippet.length + (current.trim() ? 4 : 0), start + snippet.length + (current.trim() ? 4 : 0));
 }
 
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function uploadImageToImgbb(source) {
+  const response = await fetch('/api/imgbb-upload', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(source)
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.error || 'Image upload failed');
+  }
+
+  if (!payload.url) {
+    throw new Error('IMGBB did not return a valid image URL.');
+  }
+
+  return payload.url;
+}
+
+async function appendOrReplaceMedia(textarea, sourceUrl, altText, targetEntry = null) {
+  if (!sourceUrl) return;
+
+  const replacement = targetEntry && targetEntry.type === 'gallery'
+    ? `<a href='${escapeAttribute(sourceUrl)}' class='media-item' data-media-type='image'><img src='${escapeAttribute(sourceUrl)}' alt='${escapeAttribute(altText || 'Image')}' /></a>`
+    : `![${altText || 'Image'}](${sourceUrl})`;
+
+  if (targetEntry) {
+    const next = textarea.value.slice(0, targetEntry.index) + replacement + textarea.value.slice(targetEntry.index + targetEntry.raw.length);
+    textarea.value = next;
+    return;
+  }
+
+  const current = textarea.value;
+  const separator = current.trim() ? '\n\n' : '';
+  textarea.value = `${current.slice(0, textarea.selectionStart)}${separator}${replacement}${separator}${current.slice(textarea.selectionEnd)}`;
+}
+
+async function chooseAndUploadMedia(textarea, targetEntry = null) {
+  const urlValue = window.prompt(getText('imageUrlPrompt'), '');
+  if (urlValue !== null && urlValue.trim()) {
+    try {
+      const uploadedUrl = await uploadImageToImgbb({ imageUrl: urlValue.trim() });
+      if (targetEntry) {
+        appendOrReplaceMedia(textarea, uploadedUrl, targetEntry.alt || 'Image', targetEntry);
+      } else {
+        appendOrReplaceMedia(textarea, uploadedUrl, 'Image');
+      }
+      return;
+    } catch (error) {
+      alert(error.message || 'Failed to upload image from URL.');
+      return;
+    }
+  }
+
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.onchange = async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const uploadedUrl = await uploadImageToImgbb({ image: dataUrl });
+      if (targetEntry) {
+        appendOrReplaceMedia(textarea, uploadedUrl, targetEntry.alt || 'Image', targetEntry);
+      } else {
+        appendOrReplaceMedia(textarea, uploadedUrl, file.name || 'Image');
+      }
+    } catch (error) {
+      console.warn('IMGBB upload failed, falling back to local object URL.', error);
+      const fallbackUrl = URL.createObjectURL(file);
+      if (targetEntry) {
+        appendOrReplaceMedia(textarea, fallbackUrl, targetEntry.alt || 'Image', targetEntry);
+      } else {
+        appendOrReplaceMedia(textarea, fallbackUrl, file.name || 'Image');
+      }
+    }
+  };
+  input.click();
+}
+
 function renderEditor(node) {
   contentEl.innerHTML = `
     <div class="page-header">
@@ -750,38 +877,6 @@ function renderEditor(node) {
   const mediaInput = document.getElementById('mediaUploadInput');
   const mediaTableWrap = document.getElementById('mediaTableWrap');
 
-  function extractMediaEntries(content) {
-    const matches = [];
-
-    const markdownPattern = /!\[([^\]]*)\]\(([^)]+)\)/g;
-    let markdownMatch;
-    while ((markdownMatch = markdownPattern.exec(content)) !== null) {
-      matches.push({
-        alt: markdownMatch[1] || '',
-        src: markdownMatch[2],
-        raw: markdownMatch[0],
-        index: markdownMatch.index,
-        type: 'markdown'
-      });
-    }
-
-    const galleryPattern = /<a\s+[^>]*href=['"]([^'"]+)['"][^>]*class=['"][^'"]*media-item[^'"]*['"][^>]*data-media-type=['"]([^'"]+)['"][^>]*>\s*<img\s+[^>]*src=['"]([^'"]+)['"][^>]*alt=['"]([^'"]*)['"][^>]*\s*\/?>\s*<\/a>/gi;
-    let galleryMatch;
-    while ((galleryMatch = galleryPattern.exec(content)) !== null) {
-      const href = galleryMatch[1] || galleryMatch[3];
-      const alt = galleryMatch[4] || `Image ${matches.length + 1}`;
-      matches.push({
-        alt,
-        src: href,
-        raw: galleryMatch[0],
-        index: galleryMatch.index,
-        type: 'gallery'
-      });
-    }
-
-    return matches;
-  }
-
   function renderMediaTable() {
     const entries = extractMediaEntries(textarea.value);
     if (!mediaTableWrap) return;
@@ -795,19 +890,9 @@ function renderEditor(node) {
         </div>
       `;
       const addBtn = mediaTableWrap.querySelector('[data-media-add]');
-      addBtn?.addEventListener('click', () => {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = 'image/*,video/*';
-        input.onchange = () => {
-          const file = input.files && input.files[0];
-          if (!file) return;
-          const src = URL.createObjectURL(file);
-          const nextValue = `${textarea.value.trim() ? textarea.value + '\n\n' : ''}![](${src})\n`;
-          textarea.value = nextValue;
-          renderMediaTable();
-        };
-        input.click();
+      addBtn?.addEventListener('click', async () => {
+        await chooseAndUploadMedia(textarea);
+        renderMediaTable();
       });
       return;
     }
@@ -847,19 +932,9 @@ function renderEditor(node) {
     `;
 
     const addBtn = mediaTableWrap.querySelector('[data-media-add]');
-    addBtn?.addEventListener('click', () => {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = 'image/*,video/*';
-      input.onchange = () => {
-        const file = input.files && input.files[0];
-        if (!file) return;
-        const src = URL.createObjectURL(file);
-        const nextValue = `${textarea.value.trim() ? textarea.value + '\n\n' : ''}![](${src})\n`;
-        textarea.value = nextValue;
-        renderMediaTable();
-      };
-      input.click();
+    addBtn?.addEventListener('click', async () => {
+      await chooseAndUploadMedia(textarea);
+      renderMediaTable();
     });
 
     mediaTableWrap.querySelectorAll('.media-action-toggle').forEach((toggle) => {
@@ -905,21 +980,9 @@ function renderEditor(node) {
           return;
         }
 
-        const fileInput = document.createElement('input');
-        fileInput.type = 'file';
-        fileInput.accept = 'image/*,video/*';
-        fileInput.onchange = () => {
-          const file = fileInput.files && fileInput.files[0];
-          if (!file) return;
-          const src = URL.createObjectURL(file);
-          const replacement = target.type === 'gallery'
-            ? `<a href='${escapeAttribute(src)}' class='media-item' data-media-type='image'><img src='${escapeAttribute(src)}' alt='${escapeAttribute(target.alt || 'Image')}' /></a>`
-            : `![${target.alt || 'Image'}](${src})`;
-          const next = textarea.value.slice(0, target.index) + replacement + textarea.value.slice(target.index + target.raw.length);
-          textarea.value = next;
+        chooseAndUploadMedia(textarea, target).then(() => {
           renderMediaTable();
-        };
-        fileInput.click();
+        });
       });
     });
   }
@@ -1053,8 +1116,10 @@ function getLanguage() {
 
 function updateBrandName() {
   const title = normalizeBookTitle(state.bookTitle);
-  const brandNameEl = document.querySelector('.brand-name');
-  if (brandNameEl) brandNameEl.textContent = title;
+  const brandNameEls = document.querySelectorAll('.brand-name, .sidebar-brand-name');
+  brandNameEls.forEach((el) => {
+    el.textContent = title;
+  });
   document.title = `${title} — Modern Documentation`;
   state.bookTitle = title;
 }
@@ -1102,7 +1167,7 @@ function syncSettingsPanel() {
   if (!panel) return;
 
   const activeLang = getLanguage();
-  const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+  const theme = document.documentElement.dataset.theme || 'light';
 
   panel.querySelectorAll('[name="langChoice"]').forEach((radio) => {
     radio.checked = radio.value === activeLang;
@@ -1167,8 +1232,12 @@ function openSettingsPanel() {
             <div class="settings-section">
               <label>${getText('theme')}</label>
               <div class="segmented">
-                <label><input type="radio" name="themeChoice" value="light" ${document.documentElement.classList.contains('dark') ? '' : 'checked'}><span>${getText('light')}</span></label>
-                <label><input type="radio" name="themeChoice" value="dark" ${document.documentElement.classList.contains('dark') ? 'checked' : ''}><span>${getText('dark')}</span></label>
+                <label><input type="radio" name="themeChoice" value="light" ${((document.documentElement.dataset.theme || 'light') === 'light') ? 'checked' : ''}><span>${getText('light')}</span></label>
+                <label><input type="radio" name="themeChoice" value="dark" ${((document.documentElement.dataset.theme || 'light') === 'dark') ? 'checked' : ''}><span>${getText('dark')}</span></label>
+                <label><input type="radio" name="themeChoice" value="ocean" ${((document.documentElement.dataset.theme || 'light') === 'ocean') ? 'checked' : ''}><span>Ocean</span></label>
+                <label><input type="radio" name="themeChoice" value="forest" ${((document.documentElement.dataset.theme || 'light') === 'forest') ? 'checked' : ''}><span>Forest</span></label>
+                <label><input type="radio" name="themeChoice" value="sunset" ${((document.documentElement.dataset.theme || 'light') === 'sunset') ? 'checked' : ''}><span>Sunset</span></label>
+                <label><input type="radio" name="themeChoice" value="midnight" ${((document.documentElement.dataset.theme || 'light') === 'midnight') ? 'checked' : ''}><span>Midnight</span></label>
               </div>
             </div>
           </div>
@@ -1288,12 +1357,20 @@ function initTheme() {
 }
 
 function applyTheme(theme) {
-  document.documentElement.classList.toggle('dark', theme === 'dark');
+  const normalized = ['light', 'dark', 'ocean', 'forest', 'sunset', 'midnight'].includes(theme) ? theme : 'light';
+  document.documentElement.dataset.theme = normalized;
+  document.documentElement.classList.toggle('dark', normalized === 'dark');
+  document.documentElement.classList.toggle('theme-light', normalized === 'light');
+  document.documentElement.classList.toggle('theme-ocean', normalized === 'ocean');
+  document.documentElement.classList.toggle('theme-forest', normalized === 'forest');
+  document.documentElement.classList.toggle('theme-sunset', normalized === 'sunset');
+  document.documentElement.classList.toggle('theme-midnight', normalized === 'midnight');
+
   const sun = document.getElementById('iconSun');
   const moon = document.getElementById('iconMoon');
-  if (sun) sun.style.display = theme === 'dark' ? 'none' : 'block';
-  if (moon) moon.style.display = theme === 'dark' ? 'block' : 'none';
-  localStorage.setItem(THEME_KEY, theme);
+  if (sun) sun.style.display = normalized === 'dark' ? 'none' : 'block';
+  if (moon) moon.style.display = normalized === 'dark' ? 'block' : 'none';
+  localStorage.setItem(THEME_KEY, normalized);
   syncSettingsPanel();
 }
 

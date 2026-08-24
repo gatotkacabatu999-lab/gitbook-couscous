@@ -13,7 +13,8 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const port = process.env.PORT || 3000;
 
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 const { Pool } = pg;
 const pool = new Pool({
@@ -35,12 +36,67 @@ async function ensureDatabase() {
   }
 }
 
+export function getImgbbConfig() {
+  const apiKey = process.env.IMGBB_API_KEY || '';
+
+  return {
+    enabled: Boolean(apiKey),
+    apiKey,
+    endpoint: 'https://api.imgbb.com/1/upload'
+  };
+}
+
 app.get('/api/health', async (_req, res) => {
   try {
     const result = await pool.query('SELECT NOW()');
     res.json({ ok: true, time: result.rows[0].now });
   } catch (error) {
     res.status(500).json({ ok: false, error: error.message });
+  }
+});
+
+app.post('/api/imgbb-upload', async (req, res) => {
+  try {
+    const { image, imageUrl } = req.body || {};
+    const { enabled, apiKey, endpoint } = getImgbbConfig();
+
+    if (!enabled) {
+      return res.status(503).json({ error: 'IMGBB API key belum dikonfigurasikan pada server.' });
+    }
+
+    const payload = typeof image === 'string' && image.trim() ? image.trim() : imageUrl;
+    if (!payload || typeof payload !== 'string' || !payload.trim()) {
+      return res.status(400).json({ error: 'Imej atau URL imej diperlukan.' });
+    }
+
+    const formBody = new URLSearchParams();
+    formBody.append('key', apiKey);
+    formBody.append('image', payload);
+
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: formBody.toString()
+    });
+
+    const responseText = await response.text();
+    if (!response.ok) {
+      throw new Error(responseText || 'IMGBB upload failed');
+    }
+
+    const json = JSON.parse(responseText || '{}');
+    const uploadedUrl = json?.data?.url || json?.data?.display_url;
+
+    if (!uploadedUrl) {
+      throw new Error('IMGBB tidak mengembalikan URL imej yang sah.');
+    }
+
+    return res.json({ success: true, url: uploadedUrl });
+  } catch (error) {
+    console.error('IMGBB upload error:', error);
+    return res.status(500).json({ error: error.message || 'IMGBB upload failed' });
   }
 });
 
