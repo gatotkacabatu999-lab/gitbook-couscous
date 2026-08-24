@@ -159,33 +159,50 @@ let state = {
 function seedData() {
   return [
     {
-      id: uid(), title: 'Pengenalan', children: [],
-      content: `# Selamat Datang 👋
+      id: uid(), title: 'Overview', children: [],
+      content: `# GitBook CLI
 
-Ini adalah **DocBook**, sistem dokumentasi moden bergaya GitBook.
+GitBook CLI helps you build, serve, and publish documentation from your project.
 
-- Klik **Edit Mode** di penjuru atas untuk mula menyunting
-- Guna butang **+** pada sidebar untuk tambah menu / submenu
-- Tulis kandungan dalam format **Markdown**
+- Use the CLI to generate a GitBook site
+- Preview local changes quickly
+- Publish your book when ready
 
-> Semua perubahan disimpan automatik pada pelayar anda (localStorage).`
+> This example nav mirrors a GitBook CLI documentation structure.`
     },
     {
-      id: uid(), title: 'Panduan Bermula', children: [
+      id: uid(), title: 'Getting Started', children: [
         {
-          id: uid(), title: 'Pasang', children: [],
-          content: `## Pasang DocBook\n\nTiada pemasangan diperlukan — cuma buka \`index.html\` dalam pelayar.`
+          id: uid(), title: 'Installation', children: [],
+          content: `## Installation\n\nInstall the CLI using npm:\n\n\`\`\`bash\nnpm install -g gitbook-cli\n\`\`\``
         },
         {
-          id: uid(), title: 'Konfigurasi', children: [],
-          content: `## Konfigurasi\n\nUbah suai struktur menu terus dari sidebar semasa **Edit Mode** aktif.`
+          id: uid(), title: 'Configuration', children: [],
+          content: `## Configuration\n\nConfigure the book using a \`book.json\` file and set your preferred output settings.`
+        },
+        {
+          id: uid(), title: 'Quick Start', children: [],
+          content: `## Quick Start\n\nRun the CLI in your documentation folder to build and preview the site locally.`
         }
       ],
-      content: `# Panduan Bermula\n\nBahagian ini mengandungi submenu untuk membantu anda bermula.`
+      content: `# Getting Started\n\nThis section covers the basic setup and first steps for GitBook CLI.`
     },
     {
-      id: uid(), title: 'Rujukan API', children: [],
-      content: `# Rujukan API\n\n\`\`\`js\nfunction hello() {\n  console.log("Hello DocBook!");\n}\n\`\`\``
+      id: uid(), title: 'Commands', children: [
+        {
+          id: uid(), title: 'build', children: [],
+          content: `## build\n\nGenerate the static output for your GitBook project.`
+        },
+        {
+          id: uid(), title: 'serve', children: [],
+          content: `## serve\n\nRun a local preview server with hot reload during authoring.`
+        },
+        {
+          id: uid(), title: 'install', children: [],
+          content: `## install\n\nInstall plugins and dependencies for the current GitBook project.`
+        }
+      ],
+      content: `# Commands\n\nUse the command set below to build, serve, and manage documentation projects.`
     }
   ];
 }
@@ -433,9 +450,12 @@ function renderTreeNode(node) {
 /* ---------- Rendering: main content ---------- */
 function renderContent() {
   const node = state.activeId ? findNode(state.activeId) : null;
+  const contentInner = document.getElementById('contentInner');
+
+  if (!contentInner) return;
 
   if (!node) {
-    contentEl.innerHTML = `
+    contentInner.innerHTML = `
       <div class="empty-state">
         <div class="big-icon">📄</div>
         <h2>${getText('noPageSelected')}</h2>
@@ -455,7 +475,7 @@ function renderContent() {
     breadcrumbEl.innerHTML = path.map((crumb, index) => `<span class="crumb-link" data-crumb-id="${crumb.id}">${escapeHtml(crumb.title)}</span>${index < path.length - 1 ? '<span class="crumb-sep">/</span>' : ''}`).join('');
   }
 
-  contentEl.innerHTML = `
+  contentInner.innerHTML = `
     <div class="page-header">
       <h1 class="page-title" id="pageTitle">${escapeHtml(node.title)}</h1>
       <div class="page-actions edit-only">
@@ -482,7 +502,6 @@ function renderContent() {
   const titleEl = document.getElementById('pageTitle');
   document.getElementById('btnEditContent').addEventListener('click', () => renderEditor(node));
 
-  // Inline title editing while in edit mode
   titleEl.addEventListener('blur', () => {
     if (!document.body.classList.contains('edit-mode')) return;
     const newTitle = titleEl.textContent.trim();

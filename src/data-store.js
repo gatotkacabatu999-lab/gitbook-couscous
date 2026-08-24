@@ -9,42 +9,67 @@ export function seedData() {
   return [
     {
       id: uid(),
-      title: 'Pengenalan',
+      title: 'Overview',
       children: [],
-      content: `# Selamat Datang 👋
+      content: `# GitBook CLI
 
-Ini adalah **DocBook**, sistem dokumentasi moden bergaya GitBook.
+GitBook CLI helps you build, serve, and publish documentation from your project.
 
-- Klik **Edit Mode** di penjuru atas untuk mula menyunting
-- Guna butang **+** pada sidebar untuk tambah menu / submenu
-- Tulis kandungan dalam format **Markdown**
+- Use the CLI to generate a GitBook site
+- Preview local changes quickly
+- Publish your book when ready
 
-> Semua perubahan disimpan automatik pada pelayar anda (localStorage).`
+> This example nav mirrors a GitBook CLI documentation structure.`
     },
     {
       id: uid(),
-      title: 'Panduan Bermula',
+      title: 'Getting Started',
       children: [
         {
           id: uid(),
-          title: 'Pasang',
+          title: 'Installation',
           children: [],
-          content: `## Pasang DocBook\n\nTiada pemasangan diperlukan — cuma buka \`index.html\` dalam pelayar.`
+          content: `## Installation\n\nInstall the CLI using npm:\n\n\`\`\`bash\nnpm install -g gitbook-cli\n\`\`\``
         },
         {
           id: uid(),
-          title: 'Konfigurasi',
+          title: 'Configuration',
           children: [],
-          content: `## Konfigurasi\n\nUbah suai struktur menu terus dari sidebar semasa **Edit Mode** aktif.`
+          content: `## Configuration\n\nConfigure the book using a \`book.json\` file and set your preferred output settings.`
+        },
+        {
+          id: uid(),
+          title: 'Quick Start',
+          children: [],
+          content: `## Quick Start\n\nRun the CLI in your documentation folder to build and preview the site locally.`
         }
       ],
-      content: `# Panduan Bermula\n\nBahagian ini mengandungi submenu untuk membantu anda bermula.`
+      content: `# Getting Started\n\nThis section covers the basic setup and first steps for GitBook CLI.`
     },
     {
       id: uid(),
-      title: 'Rujukan API',
-      children: [],
-      content: `# Rujukan API\n\n\`\`\`js\nfunction hello() {\n  console.log("Hello DocBook!");\n}\n\`\`\``
+      title: 'Commands',
+      children: [
+        {
+          id: uid(),
+          title: 'build',
+          children: [],
+          content: `## build\n\nGenerate the static output for your GitBook project.`
+        },
+        {
+          id: uid(),
+          title: 'serve',
+          children: [],
+          content: `## serve\n\nRun a local preview server with hot reload during authoring.`
+        },
+        {
+          id: uid(),
+          title: 'install',
+          children: [],
+          content: `## install\n\nInstall plugins and dependencies for the current GitBook project.`
+        }
+      ],
+      content: `# Commands\n\nUse the command set below to build, serve, and manage documentation projects.`
     }
   ];
 }

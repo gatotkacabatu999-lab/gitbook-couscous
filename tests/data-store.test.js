@@ -29,6 +29,17 @@ test('normalizeBookTitle trims and falls back to the default title', () => {
   assert.equal(normalizeBookTitle(null), 'RecipeBook');
 });
 
+test('default document tree mirrors a GitBook CLI example navigation', () => {
+  const normalized = normalizeDocumentState({ pages: null, activeId: null });
+
+  assert.equal(normalized.pages[0].title, 'Overview');
+  assert.deepEqual(
+    normalized.pages[1].children.map((child) => child.title),
+    ['Installation', 'Configuration', 'Quick Start']
+  );
+  assert.equal(normalized.pages[2].title, 'Commands');
+});
+
 test('getImgbbConfig exposes the configured upload endpoint and key state', () => {
   const previous = process.env.IMGBB_API_KEY;
   process.env.IMGBB_API_KEY = 'demo-key';
